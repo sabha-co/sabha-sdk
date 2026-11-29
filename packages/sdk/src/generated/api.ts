@@ -1607,7 +1607,10 @@ export interface operations {
     };
     messages_create: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Reply in the thread under this message. A query parameter whatever the body's type; a JSON body that names it is refused. */
+                parent_message_id?: number;
+            };
             header?: never;
             path: {
                 channel_id: components["parameters"]["ChannelId"];
@@ -1626,7 +1629,6 @@ export interface operations {
                         event_payload?: Record<string, never>;
                         event_type?: string;
                     };
-                    parent_message_id?: number;
                     /** @description Slack mrkdwn, instead of body. */
                     text?: string;
                 };
@@ -2316,7 +2318,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description The emoji, or an app's own text of up to 16 characters. */
+                    /** @description The emoji, a custom emoji's :name:, or an app's own text of up to 102 characters. */
                     body: string;
                 };
                 "text/plain": string;

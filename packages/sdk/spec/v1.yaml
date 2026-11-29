@@ -327,6 +327,8 @@ paths:
       x-sabha-permission: post
       x-sabha-idempotency: client_message_id
       summary: Post a message, or a reply in the thread under parent_message_id.
+      parameters:
+        - { name: parent_message_id, in: query, schema: { type: integer }, description: "Reply in the thread under this message. A query parameter whatever the body's type; a JSON body that names it is refused." }
       requestBody:
         required: true
         content:
@@ -343,7 +345,6 @@ paths:
                   properties:
                     event_type: { type: string }
                     event_payload: { type: object }
-                parent_message_id: { type: integer }
                 client_message_id: { type: string }
           text/plain:
             schema: { type: string, description: The message itself. }
@@ -678,9 +679,9 @@ paths:
               type: object
               required: [ body ]
               properties:
-                body: { type: string, description: "The emoji, or an app's own text of up to 16 characters." }
+                body: { type: string, description: "The emoji, a custom emoji's :name:, or an app's own text of up to 102 characters." }
           text/plain:
-            schema: { type: string, description: "The emoji, or an app's own text of up to 16 characters." }
+            schema: { type: string, description: "The emoji, a custom emoji's :name:, or an app's own text of up to 102 characters." }
       responses:
         "201":
           description: The reaction.
