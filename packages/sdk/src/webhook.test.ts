@@ -367,7 +367,7 @@ describe("context helpers", () => {
     await deliver(messageEvent());
     await settle();
     expect(posts(sabha).map((call) => call.path)).toEqual(["/api/v1/channels/10/messages", "/api/v1/channels/10/messages"]);
-    expect(posts(sabha)[1]!.body).toMatchObject({ parent_message_id: 501 });
+    expect(posts(sabha)[1]!.query).toEqual({ parent_message_id: "501" });
   });
 
   it("respond on a click answers through response_url", async () => {

@@ -113,7 +113,8 @@ export class FakeSabha {
         if (earlier && earlier.creator.id !== me!.id) return error(422, "validation_failed", "client_message_id is already taken");
         if (earlier) return Response.json({ id: earlier.id, channel_id: earlier.channel_id }, { status: 200 });
       }
-      const parentId = body?.parent_message_id as number | undefined;
+      if (body && "parent_message_id" in body) return error(422, "validation_failed", "parent_message_id is not permitted");
+      const parentId = url.searchParams.has("parent_message_id") ? Number(url.searchParams.get("parent_message_id")) : undefined;
       const message = this.store({
         channel_id: parentId ? this.threadChannelOf(parentId) : channelId,
         body: String(body?.body ?? body?.text ?? ""),

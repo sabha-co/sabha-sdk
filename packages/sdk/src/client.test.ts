@@ -30,10 +30,10 @@ describe("SabhaClient", () => {
   it("sends the key, the verb, the path and the body", async () => {
     const { client, calls } = recorder();
     await client.post(10, { body: "Hi", parentMessageId: 5, clientMessageId: "abc" });
-    expect(calls[0]!.url).toBe("https://sabha.test/api/v1/channels/10/messages");
+    expect(calls[0]!.url).toBe("https://sabha.test/api/v1/channels/10/messages?parent_message_id=5");
     expect(calls[0]!.init.method).toBe("POST");
     expect(header(calls[0]!.init, "Authorization")).toBe(`Bearer ${key}`);
-    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ body: "Hi", parent_message_id: 5, client_message_id: "abc" });
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ body: "Hi", client_message_id: "abc" });
 
     // A reaction goes as plain text: the whole body is the emoji.
     await client.react(7, "✅");

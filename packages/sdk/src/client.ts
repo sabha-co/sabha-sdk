@@ -178,9 +178,10 @@ export class SabhaClient {
     if (options.body !== undefined) json.body = options.body;
     if (options.text !== undefined) json.text = options.text;
     if (options.blocks !== undefined) json.blocks = options.blocks;
-    if (options.parentMessageId !== undefined) json.parent_message_id = options.parentMessageId;
     if (options.clientMessageId !== undefined) json.client_message_id = options.clientMessageId;
-    const response = await this.raw("POST", `/api/v1/channels/${channelId}/messages`, { json });
+    // Sabha reads a reply's parent from the query only; in the JSON it's an unknown key, refused.
+    const query = options.parentMessageId === undefined ? {} : { parent_message_id: options.parentMessageId };
+    const response = await this.raw("POST", `/api/v1/channels/${channelId}/messages`, { json, query });
     const posted = (await response.json()) as Posted;
     return { ...posted, repeated: response.status === 200 };
   }
