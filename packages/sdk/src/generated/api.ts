@@ -674,9 +674,18 @@ export interface components {
             actions: {
                 action_id: string;
                 block_id?: string;
+                /** @description YYYY-MM-DD. */
                 selected_date?: string;
+                /** @description A menu's, overflow's or radio buttons' pick, as the card offered it. */
                 selected_option?: Record<string, never>;
+                /** @description Every checkbox ticked after the change; empty when none is. */
+                selected_options?: Record<string, never>[];
+                /** @description HH:mm, as the time picker shows it. */
+                selected_time?: string;
+                /** @description The Sabha user id picked, someone who can read the channel. */
+                selected_user?: number;
                 type: string;
+                /** @description A button's value, or a text field's text as typed. */
                 value?: string;
             }[];
             channel: {
