@@ -674,16 +674,28 @@ export interface components {
             actions: {
                 action_id: string;
                 block_id?: string;
+                /** @description The Sabha channel id picked, a public channel. */
+                selected_channel?: number;
+                /** @description Every public channel's id a multi-select holds after the change. */
+                selected_channels?: number[];
+                /** @description The Sabha channel id picked: a channel or DM the member may pick. */
+                selected_conversation?: number;
+                /** @description Every channel or DM id a multi-select of conversations holds after the change. */
+                selected_conversations?: number[];
                 /** @description YYYY-MM-DD. */
                 selected_date?: string;
+                /** @description Unix seconds, from a date and time picker. */
+                selected_date_time?: number;
                 /** @description A menu's, overflow's or radio buttons' pick, as the card offered it. */
                 selected_option?: Record<string, never>;
-                /** @description Every checkbox ticked after the change; empty when none is. */
+                /** @description Every checkbox ticked, or every option a multi-select holds, after the change; empty when none is. */
                 selected_options?: Record<string, never>[];
                 /** @description HH:mm, as the time picker shows it. */
                 selected_time?: string;
                 /** @description The Sabha user id picked, someone who can read the channel. */
                 selected_user?: number;
+                /** @description Every Sabha user id a multi-select of people holds after the change, in the order picked. */
+                selected_users?: number[];
                 type: string;
                 /** @description A button's value, or a text field's text as typed. */
                 value?: string;

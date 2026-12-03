@@ -1443,8 +1443,14 @@ components:
               type: { type: string }
               value: { type: string, description: "A button's value, or a text field's text as typed." }
               selected_option: { type: object, description: "A menu's, overflow's or radio buttons' pick, as the card offered it." }
-              selected_options: { type: array, items: { type: object }, description: "Every checkbox ticked after the change; empty when none is." }
+              selected_options: { type: array, items: { type: object }, description: "Every checkbox ticked, or every option a multi-select holds, after the change; empty when none is." }
               selected_date: { type: string, description: "YYYY-MM-DD." }
               selected_time: { type: string, description: "HH:mm, as the time picker shows it." }
+              selected_date_time: { type: integer, description: "Unix seconds, from a date and time picker." }
               selected_user: { type: integer, description: "The Sabha user id picked, someone who can read the channel." }
+              selected_users: { type: array, items: { type: integer }, description: "Every Sabha user id a multi-select of people holds after the change, in the order picked." }
+              selected_channel: { type: integer, description: "The Sabha channel id picked, a public channel." }
+              selected_channels: { type: array, items: { type: integer }, description: "Every public channel's id a multi-select holds after the change." }
+              selected_conversation: { type: integer, description: "The Sabha channel id picked: a channel or DM the member may pick." }
+              selected_conversations: { type: array, items: { type: integer }, description: "Every channel or DM id a multi-select of conversations holds after the change." }
         response_url: { type: string }
