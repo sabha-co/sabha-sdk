@@ -27,12 +27,17 @@ export class FakeSocket implements WebSocketLike {
   frame(frame: Record<string, unknown>) {
     for (const listener of this.listeners.message ?? []) listener({ data: JSON.stringify(frame) } as never);
   }
+  /** The identifier the client subscribed with, which Sabha echoes on every frame. */
+  get identifier(): string {
+    const subscribe = this.sent.find((frame) => frame.command === "subscribe");
+    return String(subscribe?.identifier ?? APP_EVENTS_IDENTIFIER);
+  }
   confirm() {
     this.frame({ type: "welcome" });
-    this.frame({ type: "confirm_subscription", identifier: APP_EVENTS_IDENTIFIER });
+    this.frame({ type: "confirm_subscription", identifier: this.identifier });
   }
   event(message: unknown, offset: number) {
-    this.frame({ identifier: APP_EVENTS_IDENTIFIER, message, stream_id: "app_events:99", epoch: "e1", offset });
+    this.frame({ identifier: this.identifier, message, stream_id: "app_events:99", epoch: "e1", offset });
   }
 }
 

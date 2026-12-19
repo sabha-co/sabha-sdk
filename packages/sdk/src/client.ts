@@ -7,6 +7,7 @@ type Json<O extends keyof operations, S extends number = 200> = operations[O]["r
 
 export type Posted = components["schemas"]["Posted"];
 export type MessagePage = Json<"messages_index">;
+export type DeliveryPage = Json<"deliveries_index">;
 export type Me = Json<"profiles_show">;
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -94,6 +95,7 @@ export const COVERED_OPERATIONS = {
   messages_reactions_destroy: "unreact",
   messages_reactions_destroy_by_body: "unreact",
   reactions_index: "myReactions",
+  deliveries_index: "deliveries",
   interaction_responses_create: "respond",
   direct_messages_create: "openDm",
   searches_show: "search",
@@ -238,6 +240,15 @@ export class SabhaClient {
   /** The app's own reactions, newest first; pass `next_cursor` back as `before` for the next page. */
   myReactions(query: { before?: string; after?: string; limit?: number } = {}): Promise<unknown> {
     return this.call("GET", "/api/v1/reactions", { query });
+  }
+
+  /**
+   * What Sabha sent the app in the last 3 days, rebuilt as it reads now, oldest first: any that
+   * never reached it, and everything after the event named. What's returned counts as
+   * delivered, so a read without `after` is never retried: a retry would skip what was lost.
+   */
+  deliveries(query: { after?: string; limit?: number } = {}): Promise<DeliveryPage> {
+    return this.call("GET", "/api/v1/deliveries", { query, idempotent: query.after !== undefined });
   }
 
   // Statuses and drafts ------------------------------------------------------

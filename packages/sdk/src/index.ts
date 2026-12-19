@@ -1,5 +1,5 @@
 export { App, type AppOptions, type Answer } from "./app.js";
-export { SabhaClient, COVERED_OPERATIONS, type ClientOptions, type FetchLike, type InteractionResponse, type MessagePage, type Me, type PostOptions, type Posted, type Reply } from "./client.js";
+export { SabhaClient, COVERED_OPERATIONS, type ClientOptions, type FetchLike, type DeliveryPage, type InteractionResponse, type MessagePage, type Me, type PostOptions, type Posted, type Reply } from "./client.js";
 export type { BaseContext, Context, Draft, Handler, HandlerResult, Runtime, SabhaEnv, SayOptions } from "./context.js";
 export { ConfigError, RetryLater, SabhaApiError } from "./errors.js";
 export {

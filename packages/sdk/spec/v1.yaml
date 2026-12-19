@@ -861,6 +861,43 @@ paths:
         <<: *keyed
         "422": { $ref: "#/components/responses/Invalid" }
 
+  /api/v1/deliveries:
+    get:
+      operationId: deliveries_index
+      x-sabha-action: deliveries#index
+      x-sabha-permission: none
+      x-sabha-idempotency: none
+      summary: >-
+        The events the app was sent in the last 3 days, built as it would hear them now, oldest first: those that never
+        reached it, and everything after the event it names. Each is marked replay and keeps its first id. What's
+        returned counts as delivered, so a reconnecting socket isn't sent it again, and a retry without after skips it;
+        naming the same event reads it again. The socket's subscribe takes the same after.
+      parameters:
+        - { name: after, in: query, schema: { type: string }, description: "The id of the last message, reaction or user event the app handled." }
+        - { name: limit, in: query, schema: { type: integer }, description: "1 to 200; 50 by default." }
+      responses:
+        "200":
+          description: >-
+            A page of events. An events_dropped event comes first when events were lost before the app could get them,
+            or when after names an event that's no longer kept.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ events, has_more, next_after ]
+                properties:
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      required: [ event, id ]
+                      properties:
+                        event: { type: string }
+                        id: { type: string }
+                  has_more: { type: boolean }
+                  next_after: { type: [ string, "null" ], description: "Pass as after for the next page." }
+        <<: *keyed
+
   /api/v1/search:
     get:
       operationId: searches_show
@@ -1015,6 +1052,7 @@ webhooks:
   user_deleted: { $ref: "#/components/pathItems/UserEvent" }
   command: { $ref: "#/components/pathItems/CommandEvent" }
   block_actions: { $ref: "#/components/pathItems/BlockActionsEvent" }
+  events_dropped: { $ref: "#/components/pathItems/EventsDroppedEvent" }
 
 components:
   securitySchemes:
@@ -1158,6 +1196,16 @@ components:
         parameters: *signature_headers
         requestBody:
           content: { application/json: { schema: { $ref: "#/components/schemas/UserEvent" } } }
+        responses: *event_responses
+    EventsDroppedEvent:
+      post:
+        summary: >-
+          Events from before a time never reached the app and are no longer kept; sent ahead of a catch-up, on the
+          socket and from GET /api/v1/deliveries as well as here.
+        security: []
+        parameters: *signature_headers
+        requestBody:
+          content: { application/json: { schema: { $ref: "#/components/schemas/EventsDroppedEvent" } } }
         responses: *event_responses
     CommandEvent:
       post:
@@ -1400,6 +1448,7 @@ components:
         channel: { $ref: "#/components/schemas/EventChannel" }
         message: { $ref: "#/components/schemas/EventMessage" }
         mentions_app: { type: boolean, description: "On message_created only: whether it names the app itself, not just @everyone. An edit that adds the mention has reason mention." }
+        replay: { type: boolean, description: "True when sent again after the app was away: built now, with the id it first had. Absent on a live event." }
 
     ReactionEvent:
       type: object
@@ -1419,6 +1468,7 @@ components:
           properties:
             id: { type: integer }
             body: { type: string }
+        replay: { type: boolean, description: "True when sent again after the app was away: built now, with the id it first had. Absent on a live event." }
 
     UserEvent:
       type: object
@@ -1429,6 +1479,17 @@ components:
         app: { $ref: "#/components/schemas/EventApp" }
         id: { type: string, description: "The event's id: the same on the WebSocket, the webhook and every retry. Deduplicate on it." }
         user: { $ref: "#/components/schemas/EventUser" }
+        replay: { type: boolean, description: "True when sent again after the app was away: built now, with the id it first had. Absent on a live event." }
+
+    EventsDroppedEvent:
+      type: object
+      required: [ event, id, workspace, app, before ]
+      properties:
+        event: { const: events_dropped }
+        id: { type: string }
+        workspace: { $ref: "#/components/schemas/EventWorkspace" }
+        app: { $ref: "#/components/schemas/EventApp" }
+        before: { type: string, description: "Events from before this time may be missing; read back what the app needs through the API." }
 
     CommandEvent:
       type: object

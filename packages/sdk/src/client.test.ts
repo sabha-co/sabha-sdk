@@ -81,6 +81,16 @@ describe("SabhaClient", () => {
     expect(calls).toHaveLength(3);
   });
 
+  it("repeats a read of deliveries only when it names where to start, since a read marks what it returns delivered", async () => {
+    const fresh = recorder([new TypeError("fetch failed"), Response.json({ events: [], has_more: false, next_after: null })]);
+    await expect(fresh.client.deliveries()).rejects.toThrow("fetch failed");
+    expect(fresh.calls).toHaveLength(1);
+
+    const named = recorder([new TypeError("fetch failed"), Response.json({ events: [], has_more: false, next_after: null })]);
+    await named.client.deliveries({ after: "evt-1" });
+    expect(named.calls).toHaveLength(2);
+  });
+
   it("never repeats a POST without an id after a lost connection or a gateway error", async () => {
     const lost = recorder([new TypeError("fetch failed"), Response.json({})]);
     await expect(lost.client.react(5, "👍")).rejects.toThrow("fetch failed");

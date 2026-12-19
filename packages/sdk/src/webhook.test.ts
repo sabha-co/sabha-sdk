@@ -134,6 +134,26 @@ describe("handleWebhook: answers", () => {
     expect(posts(sabha)).toHaveLength(0);
   });
 
+  it("posts the answer to a replayed mention instead, since Sabha never posts one inline", async () => {
+    const { app, deliver, sabha, settle } = setup({ inlineReplies: true });
+    app.mention(({ user }) => `Hi ${user.name}`);
+    const result = await deliver({ ...messageEvent(), replay: true });
+    await settle();
+    expect(result.body).toBe("");
+    expect(posts(sabha)).toHaveLength(1);
+  });
+
+  it("reports Sabha's dropped notice as a gap and runs no handler for it", async () => {
+    const { app, deliver } = setup();
+    const gaps: string[] = [];
+    const handled = vi.fn();
+    app.onGap(({ reason }) => gaps.push(reason)).message(handled);
+    const result = await deliver({ event: "events_dropped", id: "drop-1", before: "2026-12-16T09:00:00Z", app: { user_id: 42 } } as never);
+    expect(result.status).toBe(200);
+    expect(gaps).toEqual([expect.stringContaining("2026-12-16T09:00:00Z")]);
+    expect(handled).not.toHaveBeenCalled();
+  });
+
   it("never answers a message with JSON: a reply with blocks is posted instead", async () => {
     const { app, deliver, sabha, settle } = setup();
     app.mention(() => ({ text: "Look", blocks: [{ type: "divider" }] }));

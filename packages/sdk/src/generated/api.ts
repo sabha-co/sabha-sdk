@@ -197,6 +197,23 @@ export interface paths {
         patch: operations["channels_update_patch"];
         trace?: never;
     };
+    "/api/v1/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The events the app was sent in the last 3 days, built as it would hear them now, oldest first: those that never reached it, and everything after the event it names. Each is marked replay and keeps its first id. What's returned counts as delivered, so a reconnecting socket isn't sent it again, and a retry without after skips it; naming the same event reads it again. The socket's subscribe takes the same after. */
+        get: operations["deliveries_index"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/direct_messages": {
         parameters: {
             query?: never;
@@ -548,6 +565,22 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    events_dropped: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     message_created: {
         parameters: {
             query?: never;
@@ -791,6 +824,15 @@ export interface components {
         };
         /** @description Why the app hears the event: a new message names it or an edit adds it (mention), it's in the DM (direct_message) or the thread (thread), everyone was named (everyone), a message quotes one of its own (quote), or it reads the channel (read_messages). New reasons may be added. */
         EventReason: string;
+        EventsDroppedEvent: {
+            app: components["schemas"]["EventApp"];
+            /** @description Events from before this time may be missing; read back what the app needs through the API. */
+            before: string;
+            /** @constant */
+            event: "events_dropped";
+            id: string;
+            workspace: components["schemas"]["EventWorkspace"];
+        };
         EventUser: {
             id: number;
             name: string;
@@ -830,6 +872,8 @@ export interface components {
             mentions_app?: boolean;
             message: components["schemas"]["EventMessage"];
             reason: components["schemas"]["EventReason"];
+            /** @description True when sent again after the app was away: built now, with the id it first had. Absent on a live event. */
+            replay?: boolean;
             user: components["schemas"]["EventUser"];
             workspace: components["schemas"]["EventWorkspace"];
         };
@@ -871,6 +915,8 @@ export interface components {
                 id: number;
             };
             reason: components["schemas"]["EventReason"];
+            /** @description True when sent again after the app was away: built now, with the id it first had. Absent on a live event. */
+            replay?: boolean;
             user: components["schemas"]["EventUser"];
             workspace: components["schemas"]["EventWorkspace"];
         };
@@ -908,6 +954,8 @@ export interface components {
             event: "user_created" | "user_deleted";
             /** @description The event's id: the same on the WebSocket, the webhook and every retry. Deduplicate on it. */
             id: string;
+            /** @description True when sent again after the app was away: built now, with the id it first had. Absent on a live event. */
+            replay?: boolean;
             user: components["schemas"]["EventUser"];
             workspace: components["schemas"]["EventWorkspace"];
         };
@@ -1167,6 +1215,51 @@ export interface components {
                 requestBody?: {
                     content: {
                         "application/json": components["schemas"]["CommandEvent"];
+                    };
+                };
+                responses: {
+                    /** @description Any 2xx acknowledges the delivery. */
+                    200: {
+                        headers: {
+                            [name: string]: unknown;
+                        };
+                        content?: never;
+                    };
+                };
+            };
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        EventsDroppedEvent: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /** Events from before a time never reached the app and are no longer kept; sent ahead of a catch-up, on the socket and from GET /api/v1/deliveries as well as here. */
+            post: {
+                parameters: {
+                    query?: never;
+                    header: {
+                        "X-Sabha-Delivery": string;
+                        "X-Sabha-Event": string;
+                        "X-Sabha-Signature": string;
+                        /** @description Whole seconds Sabha waits for the answer: 300 for a message_created or reaction_created it will post a reply to, what's left of 15 s for a command, 30 for anything else. */
+                        "X-Sabha-Timeout": string;
+                        "X-Sabha-Timestamp": string;
+                    };
+                    path?: never;
+                    cookie?: never;
+                };
+                requestBody?: {
+                    content: {
+                        "application/json": components["schemas"]["EventsDroppedEvent"];
                     };
                 };
                 responses: {
@@ -1948,6 +2041,44 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["Invalid"];
+            503: components["responses"]["Offline"];
+        };
+    };
+    deliveries_index: {
+        parameters: {
+            query?: {
+                /** @description The id of the last message, reaction or user event the app handled. */
+                after?: string;
+                /** @description 1 to 200; 50 by default. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of events. An events_dropped event comes first when events were lost before the app could get them, or when after names an event that's no longer kept. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        events: {
+                            event: string;
+                            id: string;
+                        }[];
+                        has_more: boolean;
+                        /** @description Pass as after for the next page. */
+                        next_after: string | null;
+                    };
+                };
+            };
+            301: components["responses"]["Moved"];
+            308: components["responses"]["Moved"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             503: components["responses"]["Offline"];
         };
     };

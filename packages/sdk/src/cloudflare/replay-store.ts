@@ -1,7 +1,7 @@
 import { advance, type EventMeta, type ReplayStore, type StreamPosition } from "../cable/socket.js";
 
-/** Long past Sabha's 5-minute history, so a replay can't bring back a key already forgotten. */
-const SEEN_FOR_SECONDS = 60 * 60;
+/** Past the 3 days Sabha keeps an app's events, so a replay can't bring back a key already forgotten. */
+const SEEN_FOR_SECONDS = 4 * 24 * 60 * 60;
 const PRUNE_EVERY_MS = 60_000;
 
 /**
@@ -21,13 +21,14 @@ export class DurableReplayStore implements ReplayStore {
     `);
   }
 
-  async load(): Promise<{ positions: Record<string, StreamPosition>; aliveAt?: number }> {
+  async load(): Promise<{ positions: Record<string, StreamPosition>; aliveAt?: number; lastEventId?: string }> {
     const positions: Record<string, StreamPosition> = {};
     for (const row of this.storage.sql.exec<{ stream: string; epoch: string; offset: number }>(`SELECT stream, epoch, "offset" FROM sabha_positions`)) {
       positions[row.stream] = { epoch: row.epoch, offset: row.offset };
     }
     const alive = this.state("alive_at");
-    return { positions, ...(typeof alive === "number" ? { aliveAt: alive } : {}) };
+    const last = this.state("last_event_id");
+    return { positions, ...(typeof alive === "number" ? { aliveAt: alive } : {}), ...(typeof last === "string" ? { lastEventId: last } : {}) };
   }
 
   async begin(key: string | undefined, meta: EventMeta): Promise<boolean> {
@@ -43,9 +44,11 @@ export class DurableReplayStore implements ReplayStore {
         const next = positions[meta.streamId]!;
         this.storage.sql.exec(`INSERT OR REPLACE INTO sabha_positions (stream, epoch, "offset") VALUES (?, ?, ?)`, meta.streamId, next.epoch, next.offset);
       }
-      if (key === undefined) return true;
-      if (this.storage.sql.exec(`SELECT 1 FROM sabha_seen WHERE key = ?`, key).toArray().length > 0) return false;
-      this.storage.sql.exec(`INSERT INTO sabha_seen (key, at) VALUES (?, ?)`, key, Math.floor(now / 1000));
+      if (key !== undefined) {
+        if (this.storage.sql.exec(`SELECT 1 FROM sabha_seen WHERE key = ?`, key).toArray().length > 0) return false;
+        this.storage.sql.exec(`INSERT INTO sabha_seen (key, at) VALUES (?, ?)`, key, Math.floor(now / 1000));
+      }
+      if (meta.eventId) this.setState("last_event_id", meta.eventId);
       return true;
     });
   }

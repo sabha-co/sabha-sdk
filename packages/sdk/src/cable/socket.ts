@@ -1,11 +1,17 @@
-// One app's connection to Sabha's AppEventsChannel, on AnyCable's extended protocol so a
-// reconnect can ask for the events it missed. It reconnects by itself, with capped, jittered
+// One app's connection to Sabha's AppEventsChannel. Each subscribe names the last event the app
+// took, so Sabha sends what it missed, kept 3 days; AnyCable's extended protocol replays the
+// last few minutes, commands and clicks included. It reconnects by itself, with capped, jittered
 // backoff, until stopped. Lifted from openclaw-sabha's cable socket, with the transport
 // injected so a Worker, a Durable Object and Node can each open the socket their own way.
 import { eventKey, parseEvent, type SabhaEvent } from "../events.js";
 import { consoleLogger, type Logger } from "../log.js";
 
-export const APP_EVENTS_IDENTIFIER = JSON.stringify({ channel: "AppEventsChannel" });
+/** The channel's identifier, naming the last event taken so Sabha sends everything after it. */
+export function appEventsIdentifier(after?: string): string {
+  return JSON.stringify({ channel: "AppEventsChannel", ...(after ? { after } : {}) });
+}
+
+export const APP_EVENTS_IDENTIFIER = appEventsIdentifier();
 export const CABLE_PROTOCOL = "actioncable-v1-ext-json";
 
 /** The parts of a WebSocket the client uses; the standard one, a Worker's and Node's all fit. */
@@ -33,8 +39,10 @@ export interface EventMeta {
   streamId?: string;
   epoch?: string;
   offset?: number;
-  /** Sabha sent it again from history, after a reconnect. */
+  /** Sabha sent it again after a reconnect: from history, or from what it keeps for the app. */
   replayed?: boolean;
+  /** Sabha's id for an event it keeps for the app; the next subscribe names the last one taken. */
+  eventId?: string;
 }
 
 /**
@@ -43,8 +51,8 @@ export interface EventMeta {
  * mid-event never runs it twice: delivery is at most once.
  */
 export interface ReplayStore {
-  load(): Promise<{ positions: Record<string, StreamPosition>; aliveAt?: number }>;
-  /** Moves the stream's position on; false when the event was already taken. */
+  load(): Promise<{ positions: Record<string, StreamPosition>; aliveAt?: number; lastEventId?: string }>;
+  /** Moves the stream's position on, and records `meta.eventId` as the last taken; false when the event was already taken. */
   begin(key: string | undefined, meta: EventMeta): Promise<boolean>;
   /** The socket was up and current at this time (UNIX seconds); a replay starts here. */
   alive(at: number): Promise<void>;
@@ -60,18 +68,25 @@ export class MemoryReplayStore implements ReplayStore {
   readonly positions: Record<string, StreamPosition> = {};
   readonly keys = new Set<string>();
   aliveAt: number | undefined;
+  lastEventId: string | undefined;
 
   async load() {
-    return { positions: { ...this.positions }, ...(this.aliveAt === undefined ? {} : { aliveAt: this.aliveAt }) };
+    return {
+      positions: { ...this.positions },
+      ...(this.aliveAt === undefined ? {} : { aliveAt: this.aliveAt }),
+      ...(this.lastEventId === undefined ? {} : { lastEventId: this.lastEventId }),
+    };
   }
 
   async begin(key: string | undefined, meta: EventMeta): Promise<boolean> {
     // A repeat still moves the position on, so a reconnect doesn't ask for it again.
     advance(this.positions, meta);
-    if (key === undefined) return true;
-    if (this.keys.has(key)) return false;
-    this.keys.add(key);
-    if (this.keys.size > 5_000) this.keys.delete(this.keys.values().next().value!);
+    if (key !== undefined) {
+      if (this.keys.has(key)) return false;
+      this.keys.add(key);
+      if (this.keys.size > 5_000) this.keys.delete(this.keys.values().next().value!);
+    }
+    if (meta.eventId) this.lastEventId = meta.eventId;
     return true;
   }
 
@@ -93,6 +108,9 @@ export function advance(positions: Record<string, StreamPosition>, meta: EventMe
   return true;
 }
 
+/** The events Sabha keeps for an app, so a subscribe can name one. Commands and clicks aren't kept. */
+const KEPT_EVENTS: ReadonlySet<string> = new Set(["message_created", "message_updated", "message_deleted", "reaction_created", "reaction_deleted", "user_created", "user_deleted"]);
+
 export class CableRejectedError extends Error {
   constructor(detail: string) {
     super(`Sabha refused the app's socket (${detail}); check the app key`);
@@ -111,8 +129,6 @@ export interface CableTimeouts {
 
 export const DEFAULT_TIMEOUTS: CableTimeouts = { handshakeMs: 10_000, subscribeMs: 10_000, silenceMs: 10_000 };
 
-/** How long Sabha keeps events to replay. */
-const HISTORY_SECONDS = 300;
 /** How often a live socket records that it's current. */
 const ALIVE_EVERY_MS = 60_000;
 /** A session up this long resets the backoff. */
@@ -127,7 +143,7 @@ export interface CableClientOptions {
   store?: ReplayStore;
   /** Runs an event's handlers. The client doesn't wait for it before reading the next frame. */
   onEvent(event: SabhaEvent, meta: EventMeta): void | Promise<void>;
-  /** Some events may be lost: the app was away longer than Sabha keeps them, or Sabha couldn't replay them. */
+  /** Some events were lost: the app was away longer than Sabha keeps them. */
   onGap?(reason: string): void;
   /** Sabha refused an `answer` or `draft` the app sent. */
   onRefusal?(frame: Record<string, unknown>): void;
@@ -190,6 +206,7 @@ export class CableClient {
   private readonly stopping = new AbortController();
   private readonly inflight = new Set<Promise<unknown>>();
   private socket: WebSocketLike | undefined;
+  private identifier = APP_EVENTS_IDENTIFIER;
   private ready = false;
   private lastFrame = 0;
   private running: Promise<void> | undefined;
@@ -246,7 +263,7 @@ export class CableClient {
     const now = this.options.now ?? Date.now;
     if (!this.socket || !this.ready || now() - this.lastFrame > FRESH_MS) return false;
     try {
-      this.socket.send(JSON.stringify({ command: "message", identifier: APP_EVENTS_IDENTIFIER, data: JSON.stringify({ ...data, action }) }));
+      this.socket.send(JSON.stringify({ command: "message", identifier: this.identifier, data: JSON.stringify({ ...data, action }) }));
       return true;
     } catch {
       return false;
@@ -259,6 +276,11 @@ export class CableClient {
     } catch (error) {
       this.logger.error(`the app's ${name} callback failed`, { error: messageOf(error) });
     }
+  }
+
+  private gap(reason: string): void {
+    this.logger.warn("some events were missed", { reason });
+    this.notify("onGap", () => this.options.onGap?.(reason));
   }
 
   private quietly(name: string, work: Promise<unknown>): void {
@@ -332,7 +354,9 @@ export class CableClient {
       return { readyMs: 0 };
     }
     const live = socket;
+    const identifier = appEventsIdentifier(saved.lastEventId);
     this.socket = live;
+    this.identifier = identifier;
     this.lastFrame = now();
 
     return new Promise<Outcome>((resolve) => {
@@ -343,8 +367,6 @@ export class CableClient {
       let askedByPosition = false;
       let replaying = false;
       let aliveWrittenAt = 0;
-      /** Positions Sabha refused: the next event on one of them shows whether events were skipped. */
-      let refused: Record<string, StreamPosition> = {};
       let finished = false;
 
       const send = (frame: Record<string, unknown>) => {
@@ -385,21 +407,13 @@ export class CableClient {
         aliveWrittenAt = now();
         this.quietly("record that the socket is current", this.store.alive(Math.floor(aliveWrittenAt / 1000)));
       };
-      const gap = (reason: string) => {
-        this.logger.warn("some events may have been missed", { reason });
-        this.notify("onGap", () => this.options.onGap?.(reason));
-      };
       const requestHistory = () => {
         const streams = saved.positions;
         const since = saved.aliveAt;
-        if (since !== undefined) {
-          const away = Math.floor(now() / 1000) - since;
-          if (away > HISTORY_SECONDS) gap(`the app was away for ${away} s, longer than Sabha keeps events`);
-        }
         askedByPosition = Object.keys(streams).length > 0;
         if (!askedByPosition && since === undefined) return markAlive();
         replaying = true;
-        send({ command: "history", identifier: APP_EVENTS_IDENTIFIER, history: { ...(askedByPosition ? { streams } : {}), ...(since === undefined ? {} : { since }) } });
+        send({ command: "history", identifier, history: { ...(askedByPosition ? { streams } : {}), ...(since === undefined ? {} : { since }) } });
       };
 
       armPhase(this.timeouts.handshakeMs, "no welcome from Sabha");
@@ -421,10 +435,10 @@ export class CableClient {
             return;
           case "welcome":
             armPhase(this.timeouts.subscribeMs, "the AppEventsChannel subscription was never confirmed");
-            send({ command: "subscribe", identifier: APP_EVENTS_IDENTIFIER });
+            send({ command: "subscribe", identifier });
             return;
           case "confirm_subscription":
-            if (frame.identifier !== APP_EVENTS_IDENTIFIER) return;
+            if (frame.identifier !== identifier) return;
             clearTimer(phaseTimer);
             readyAt = now();
             this.ready = true;
@@ -432,7 +446,7 @@ export class CableClient {
             requestHistory();
             return;
           case "reject_subscription":
-            if (frame.identifier !== APP_EVENTS_IDENTIFIER) return;
+            if (frame.identifier !== identifier) return;
             terminal = new CableRejectedError("subscription rejected");
             end(1000, "rejected");
             return;
@@ -441,17 +455,16 @@ export class CableClient {
             markAlive();
             return;
           case "reject_history":
-            // Sabha restarted, the stream went idle, or more happened than it keeps. Ask again by
-            // time alone, once, and watch whether the replay skips past where the app left off.
+            // Sabha restarted, the stream went idle, or more happened than its history keeps. Ask
+            // again by time alone, once. What Sabha keeps for the app comes either way.
             if (askedByPosition && saved.aliveAt !== undefined) {
               askedByPosition = false;
-              refused = saved.positions;
               this.quietly("forget the refused positions", this.store.forget());
-              send({ command: "history", identifier: APP_EVENTS_IDENTIFIER, history: { since: saved.aliveAt } });
+              send({ command: "history", identifier, history: { since: saved.aliveAt } });
               return;
             }
             replaying = false;
-            gap("Sabha couldn't replay missed events: its history expired or it restarted");
+            markAlive();
             return;
           case "presence": // Sabha marking the app online, not an event
             return;
@@ -460,16 +473,8 @@ export class CableClient {
             end(1000, "disconnect");
             return;
         }
-        if (frame.identifier !== APP_EVENTS_IDENTIFIER || frame.message == null) return;
-        const meta: EventMeta = { streamId: frame.stream_id, epoch: frame.epoch, offset: frame.offset, replayed: replaying };
-        const before = meta.streamId ? refused[meta.streamId] : undefined;
-        if (before && meta.streamId) {
-          delete refused[meta.streamId];
-          if (before.epoch === meta.epoch && typeof meta.offset === "number" && meta.offset > before.offset + 1) {
-            gap(`Sabha replayed from offset ${meta.offset}, past ${before.offset + 1}`);
-          }
-        }
-        this.track(this.take(frame.message, meta));
+        if (frame.identifier !== identifier || frame.message == null) return;
+        this.track(this.take(frame.message, { streamId: frame.stream_id, epoch: frame.epoch, offset: frame.offset, replayed: replaying }));
       });
       live.addEventListener("close", () => finish());
       live.addEventListener("error", () => {
@@ -486,6 +491,10 @@ export class CableClient {
       this.notify("onRefusal", () => this.options.onRefusal?.(raw));
       return;
     }
+    if (raw && raw.event === "events_dropped") {
+      this.gap(`Sabha dropped events from before ${String(raw.before)}, older than it keeps`);
+      return;
+    }
     let event: SabhaEvent;
     try {
       event = parseEvent(message);
@@ -493,6 +502,9 @@ export class CableClient {
       this.logger.error("an event from the socket couldn't be read", { error: messageOf(error) });
       return;
     }
+    const { id, replay } = event as { id?: unknown; replay?: unknown };
+    if (replay === true) meta.replayed = true;
+    if (KEPT_EVENTS.has(event.event) && typeof id === "string" && id !== "") meta.eventId = id;
     try {
       if (!(await this.store.begin(eventKey(event), meta))) return;
     } catch (error) {

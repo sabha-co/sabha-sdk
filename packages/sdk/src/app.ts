@@ -168,14 +168,14 @@ export class App<Env extends SabhaEnv = SabhaEnv> {
     return this;
   }
 
-  /** Called when the socket couldn't replay missed events, so some may be lost. */
+  /** Called when Sabha says events were dropped: the app was away longer than it keeps them. */
   onGap(handler: (info: { reason: string }) => void): this {
     this.gapHandler = handler;
     return this;
   }
 
   reportGap(reason: string): void {
-    this.logger.warn("Sabha couldn't replay missed events", { reason });
+    this.logger.warn("Sabha dropped events the app missed", { reason });
     this.gapHandler?.({ reason });
   }
 
@@ -250,7 +250,9 @@ export class App<Env extends SabhaEnv = SabhaEnv> {
       return options.inline ? { status: 200, text: "" } : undefined;
     }
 
-    const replies = options.inline && REPLY_EVENTS.has(event.event) && (await this.repliesInline(runtime, options.answerBy));
+    // Sabha never posts an answer to a replay: whoever asked isn't waiting any more.
+    const replayed = (event as { replay?: unknown }).replay === true;
+    const replies = options.inline && !replayed && REPLY_EVENTS.has(event.event) && (await this.repliesInline(runtime, options.answerBy));
     const window = event.event === "command" ? this.options.commandWindowMs : replies ? this.options.replyWindowMs : undefined;
     const capWindow = window === undefined ? undefined : capped(window, options.answerBy);
     let index = -1;

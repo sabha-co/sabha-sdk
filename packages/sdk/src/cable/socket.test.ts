@@ -35,12 +35,16 @@ class FakeSocket implements WebSocketLike {
   frame(frame: Record<string, unknown>) {
     for (const listener of this.listeners.message ?? []) listener({ data: JSON.stringify(frame) } as never);
   }
+  /** The identifier the client subscribed with, which Sabha echoes on every frame. */
+  get identifier(): string {
+    return String(this.commands("subscribe")[0]?.identifier ?? APP_EVENTS_IDENTIFIER);
+  }
   welcomeAndConfirm() {
     this.frame({ type: "welcome" });
-    this.frame({ type: "confirm_subscription", identifier: APP_EVENTS_IDENTIFIER });
+    this.frame({ type: "confirm_subscription", identifier: this.identifier });
   }
   event(message: unknown, offset: number) {
-    this.frame({ identifier: APP_EVENTS_IDENTIFIER, message, stream_id: "app_events:99", epoch: "e1", offset });
+    this.frame({ identifier: this.identifier, message, stream_id: "app_events:99", epoch: "e1", offset });
   }
   commands(name: string) {
     return this.sent.filter((frame) => frame.command === name);
@@ -141,7 +145,7 @@ describe("CableClient", () => {
     for (let attempt = 0; attempt < 30; attempt++) expect(backoffDelay(attempt, 60_000, () => 0.999)).toBeLessThanOrEqual(60_000);
   });
 
-  it("asks for history from saved positions, falls back to time, then reports a gap", async () => {
+  it("asks for history from saved positions, then falls back to time, and reports no gap when it's refused", async () => {
     const { sockets, connect } = harness();
     const store = new MemoryReplayStore();
     store.positions["app_events:99"] = { epoch: "e1", offset: 7 };
@@ -156,7 +160,7 @@ describe("CableClient", () => {
     expect(sockets[0]!.commands("history")[1]).toMatchObject({ history: { since: store.aliveAt } });
     expect(sockets[0]!.commands("history")[1]!.history).not.toHaveProperty("streams");
     sockets[0]!.frame({ type: "reject_history", identifier: APP_EVENTS_IDENTIFIER });
-    expect(onGap).toHaveBeenCalledOnce();
+    expect(onGap).not.toHaveBeenCalled(); // what Sabha keeps for the app still comes
     cable.stop();
   });
 
@@ -231,32 +235,40 @@ describe("CableClient", () => {
     cable.stop();
   });
 
-  it("reports a gap when the app was away longer than Sabha keeps events", async () => {
+  it("subscribes naming the last kept event it took, so Sabha sends everything after it, but never a command", async () => {
     const { sockets, connect } = harness();
     const store = new MemoryReplayStore();
-    store.aliveAt = Math.floor(Date.now() / 1000) - 600;
-    const onGap = vi.fn();
-    const cable = new CableClient({ url: "wss://x", apiKey: "k", connect, store, onEvent() {}, onGap, logger: quiet });
+    const cable = new CableClient({ url: "wss://x", apiKey: "k", connect, store, onEvent() {}, random: () => 0, sleep: async () => {}, logger: quiet });
     void cable.start();
     await tick();
-    sockets[0]!.welcomeAndConfirm();
-    expect(onGap).toHaveBeenCalledOnce();
+    sockets[0]!.frame({ type: "welcome" });
+    expect(sockets[0]!.commands("subscribe")[0]).toEqual({ command: "subscribe", identifier: APP_EVENTS_IDENTIFIER });
+    sockets[0]!.frame({ type: "confirm_subscription", identifier: APP_EVENTS_IDENTIFIER });
+    sockets[0]!.event(messageEvent({ message: { id: 1 } }), 1);
+    sockets[0]!.event(commandEvent(), 2);
+    await tick();
+    sockets[0]!.close();
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    sockets[1]!.welcomeAndConfirm();
+    const identifier = JSON.stringify({ channel: "AppEventsChannel", after: "evt-message_created-1-" });
+    expect(sockets[1]!.commands("subscribe")[0]).toEqual({ command: "subscribe", identifier });
+    expect(sockets[1]!.commands("history")[0]).toMatchObject({ identifier });
     cable.stop();
   });
 
-  it("reports a gap when a replay by time skips past where the app left off", async () => {
+  it("reports Sabha's dropped notice as a gap, and hands a replay to the app marked as one", async () => {
     const { sockets, connect } = harness();
-    const store = new MemoryReplayStore();
-    store.positions["app_events:99"] = { epoch: "e1", offset: 7 };
-    store.aliveAt = Math.floor(Date.now() / 1000) - 60;
     const onGap = vi.fn();
-    const cable = new CableClient({ url: "wss://x", apiKey: "k", connect, store, onEvent() {}, onGap, logger: quiet });
+    const taken: { event: string; replayed: boolean | undefined }[] = [];
+    const cable = new CableClient({ url: "wss://x", apiKey: "k", connect, onEvent: (event, meta) => void taken.push({ event: event.event, replayed: meta.replayed }), onGap, logger: quiet });
     void cable.start();
     await tick();
     sockets[0]!.welcomeAndConfirm();
-    sockets[0]!.frame({ type: "reject_history", identifier: APP_EVENTS_IDENTIFIER });
-    sockets[0]!.event(messageEvent({ message: { id: 900 } }), 30);
-    expect(onGap).toHaveBeenCalledOnce();
+    sockets[0]!.event({ event: "events_dropped", id: "drop-1", before: "2026-12-16T09:00:00Z", app: { user_id: 42 } }, 1);
+    sockets[0]!.event({ ...messageEvent(), replay: true }, 2);
+    await tick();
+    expect(onGap).toHaveBeenCalledWith(expect.stringContaining("2026-12-16T09:00:00Z"));
+    expect(taken).toEqual([{ event: "message_created", replayed: true }]);
     cable.stop();
   });
 

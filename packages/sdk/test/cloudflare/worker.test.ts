@@ -93,8 +93,9 @@ describe("the Worker in socket mode", () => {
     expect(sockets.length).toBe(count + 1);
     socket = sockets.at(-1)!;
     await inObject(() => socket.confirm());
-    const history = socket.sent.find((frame) => frame.command === "history") as { history: { streams: Record<string, unknown> } };
+    const history = socket.sent.find((frame) => frame.command === "history") as { identifier: string; history: { streams: Record<string, unknown> } };
     expect(history.history.streams["app_events:99"]).toEqual({ epoch: "e1", offset: 2 });
+    expect(JSON.parse(history.identifier)).toEqual({ channel: "AppEventsChannel", after: "evt-message_created-7004-" });
     await inObject(() => socket.event(messageEvent({ message: { id: 7004 } }), 2));
     await settle();
     expect(runs()).toBe(1);

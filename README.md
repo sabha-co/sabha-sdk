@@ -87,7 +87,7 @@ The SDK drops an event it has already handled, by its key (`ctx.eventKey`), but 
 
 Webhooks are the default: Sabha POSTs each event, signed, to the app's URL. It's free on Cloudflare and needs nothing running between events.
 
-The socket keeps a live connection, so the app shows online, needs no public URL, and takes events in order with replay after a drop. Sabha sends every event to both the socket and the webhook; the SDK drops the webhook copy while `TRANSPORT=socket`.
+The socket keeps a live connection, so the app shows online, needs no public URL, and takes events in order. After a drop, even a weekend with the laptop shut, it reconnects naming the last event it took, and Sabha sends what it missed from the last 3 days, oldest first, each marked as a replay; a replay's answer is posted, never sent inline. When the app was away longer, `app.onGap` hears that Sabha dropped the older events, on the socket and the webhook alike. Sabha sends every event to both the socket and the webhook; the SDK drops the webhook copy while `TRANSPORT=socket`.
 
 | Host | Webhook | Socket |
 |---|---|---|

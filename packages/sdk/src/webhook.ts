@@ -56,7 +56,12 @@ export async function handleWebhook<Env extends SabhaEnv>(app: App<Env>, request
 
   let event;
   try {
-    event = parseEvent(JSON.parse(body));
+    const raw = JSON.parse(body) as { event?: unknown; before?: unknown };
+    if (raw?.event === "events_dropped") {
+      app.reportGap(`Sabha dropped events from before ${String(raw.before)}, older than it keeps`);
+      return text(200);
+    }
+    event = parseEvent(raw);
   } catch (error) {
     app.logger.error("a verified delivery couldn't be read", { error: error instanceof EventShapeError ? error.message : "not JSON" });
     return text(200);
