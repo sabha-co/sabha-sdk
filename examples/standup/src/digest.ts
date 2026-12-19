@@ -32,7 +32,7 @@ export async function readUpdates(client: SabhaClient, threadChannelId: number, 
   const updates = new Map<number, Update>();
   for (const reply of replies.reverse()) {
     if (reply.creator.id === appId) continue;
-    const text = reply.body.plain.trim();
+    const text = (reply.body.plain ?? "").trim();
     if (!text) continue;
     const update = updates.get(reply.creator.id) ?? { name: reply.creator.name, replies: [] };
     update.replies.push(text);
