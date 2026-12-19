@@ -45,7 +45,7 @@ An admin makes the app in **Settings → Apps → Add app**, picks its permissio
 
 | Register | Runs on | The context adds | A returned value |
 |---|---|---|---|
-| `app.mention(h)` | a message that mentions the app | `message`, `channel` | is posted as the reply |
+| `app.mention(h)` | a message that mentions the app, or an edit that adds its name | `message`, `channel` | is posted as the reply |
 | `app.message(h)`, `app.message({ in: "dm" }, h)` | every message the app hears; `in` is `dm`, `thread`, `channel` or `post` | `message`, `channel` | is posted as the reply |
 | `app.reaction(h)`, `app.reaction({ emoji: "👀" }, h)` | a reaction added to a message | `message`, `channel`, `reaction` | is posted as the reply |
 | `app.command("/name", h)` | a slash command | `command`, `respond` | answers the command |

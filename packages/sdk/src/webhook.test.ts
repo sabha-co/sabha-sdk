@@ -83,6 +83,16 @@ describe("handleWebhook: routing", () => {
     expect(handler).toHaveBeenCalledOnce();
   });
 
+  it("runs mention handlers for an edit that adds the app's name, and posts the answer with say", async () => {
+    const { app, sabha, deliver, settle } = setup();
+    app.mention(() => "On it");
+    const edit = { event: "message_updated", mentions_app: undefined } as const;
+    expect((await deliver(messageEvent({ ...edit, reason: "read_messages", message: { id: 5, updated_at: "t1" } }))).body).toBe("");
+    await deliver(messageEvent({ ...edit, reason: "mention", message: { id: 5, updated_at: "t2" } }));
+    await settle();
+    expect(posts(sabha)).toHaveLength(1);
+  });
+
   it("routes message handlers by place, keeping forum post replies out of threads", async () => {
     const { app, deliver } = setup();
     const inThread = vi.fn();

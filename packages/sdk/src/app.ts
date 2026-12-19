@@ -116,9 +116,14 @@ export class App<Env extends SabhaEnv = SabhaEnv> {
 
   // Registering handlers -------------------------------------------------------
 
-  /** A message that names the app (Slack's `app_mention`), not one that only says @everyone. */
-  mention(handler: Handler<"message_created", Env>): this {
-    return this.route("message_created", (event) => event.event === "message_created" && event.mentions_app === true, handler);
+  /**
+   * A message that names the app (Slack's `app_mention`), not one that only says @everyone, or
+   * an edit that adds the app's name. Sabha posts no inline answer to an edit, so a return to
+   * one is posted with `say`.
+   */
+  mention(handler: Handler<"message_created" | "message_updated", Env>): this {
+    this.route("message_created", (event) => event.event === "message_created" && event.mentions_app === true, handler);
+    return this.route("message_updated", (event) => event.event === "message_updated" && event.reason === "mention", handler);
   }
 
   /** Every new message the app hears, or those in some places: `dm`, `thread`, `channel` or `post`. */
@@ -409,6 +414,7 @@ export class App<Env extends SabhaEnv = SabhaEnv> {
         await runtime.client.respond(event.response_url, value);
         return;
       case "message_created":
+      case "message_updated":
       case "reaction_created":
         if (typeof value === "string") {
           await context.say(value);
