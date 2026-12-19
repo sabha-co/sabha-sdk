@@ -75,17 +75,12 @@ paths:
                   name: { type: string }
                   permissions:
                     type: array
-                    description: What an admin allows the key, in the order Settings shows them, from post, read_messages, read_directory, dm and manage_channels. New permissions may be added.
+                    description: What an admin allows the key, in the order Settings shows them, from post, read_messages, read_directory, read_emails, dm and manage_channels. New permissions may be added.
                     items: { type: string }
                   direct_messages:
                     type: boolean
                     description: Whether people can message the app. Off until the app turns it on.
-                  workspace:
-                    type: object
-                    required: [ name, url ]
-                    properties:
-                      name: { type: string }
-                      url: { type: string }
+                  workspace: { $ref: "#/components/schemas/EventWorkspace" }
         <<: *keyed
 
   /api/v1/profile:
@@ -306,6 +301,7 @@ paths:
         - { name: after, in: query, schema: { type: string }, description: An ISO8601 time. }
         - { name: limit, in: query, schema: { type: integer } }
         - { name: metadata_type, in: query, schema: { type: string }, description: "Only messages whose metadata has this event_type." }
+        - { $ref: "#/components/parameters/BodyFormats" }
       responses:
         "200":
           description: A page of messages.
@@ -493,15 +489,7 @@ paths:
           description: The members.
           content:
             application/json:
-              schema:
-                type: array
-                items:
-                  type: object
-                  required: [ id, name, role ]
-                  properties:
-                    id: { type: integer }
-                    name: { type: string }
-                    role: { type: string }
+              schema: { type: array, items: { $ref: "#/components/schemas/User" } }
         <<: *keyed
         "404": { $ref: "#/components/responses/NotFound" }
     post:
@@ -524,7 +512,7 @@ paths:
           description: Added.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/UserRef" }
+              schema: { $ref: "#/components/schemas/User" }
         <<: *keyed
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/Invalid" }
@@ -576,6 +564,7 @@ paths:
       x-sabha-permission: read_messages
       x-sabha-idempotency: natural
       summary: One message, with who it mentions.
+      parameters: [ { $ref: "#/components/parameters/BodyFormats" } ]
       responses:
         "200":
           description: The message.
@@ -886,6 +875,7 @@ paths:
         - { name: before, in: query, schema: { type: string } }
         - { name: after, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer } }
+        - { $ref: "#/components/parameters/BodyFormats" }
       responses:
         "200":
           description: A page of matches.
@@ -903,7 +893,7 @@ paths:
                       properties:
                         id: { type: integer }
                         creator: { $ref: "#/components/schemas/UserRef" }
-                        body: { $ref: "#/components/schemas/Body" }
+                        body: { $ref: "#/components/schemas/ReadBody" }
                         channel:
                           type: object
                           required: [ id, name ]
@@ -1044,6 +1034,7 @@ components:
     Page: { name: page, in: query, schema: { type: integer }, description: "From 1." }
     PerPage: { name: per_page, in: query, schema: { type: integer }, description: "1 to 100; 50 by default." }
     MessageId: { name: message_id, in: path, required: true, schema: { type: integer } }
+    BodyFormats: { name: body_formats, in: query, schema: { type: string }, description: "The bodies to send, of html, plain and markdown, comma-separated; all three by default." }
     WebhookToken: { name: token, in: path, required: true, schema: { type: string } }
 
   headers:
@@ -1207,16 +1198,19 @@ components:
         id: { type: integer }
         name: { type: string }
         role: { type: string, description: "member, moderator, administrator or bot. Branch on it to tell people from apps." }
+        workspace_owner: { type: boolean, description: "True for a workspace owner, whose role is administrator." }
 
     User:
       type: object
-      required: &user_required [ id, name, role, bot, url ]
+      required: &user_required [ id, name, role, workspace_owner, bot, url ]
       properties: &user_properties
         id: { type: integer }
         name: { type: string }
         role: { type: string }
+        workspace_owner: { type: boolean, description: "True for a workspace owner, whose role is administrator." }
         bot: { type: boolean }
         url: { type: string }
+        email: { type: [ string, "null" ], description: "Only with the read_emails permission. Null for apps." }
 
     UserProfile:
       type: object
@@ -1247,6 +1241,14 @@ components:
     Body:
       type: object
       required: [ html, plain, markdown ]
+      properties:
+        html: { type: string }
+        plain: { type: string }
+        markdown: { type: string }
+
+    ReadBody:
+      description: The bodies body_formats names, or all three.
+      type: object
       properties:
         html: { type: string }
         plain: { type: string }
@@ -1303,7 +1305,7 @@ components:
       properties: &message_properties
         id: { type: integer }
         creator: { $ref: "#/components/schemas/UserRef" }
-        body: { $ref: "#/components/schemas/Body" }
+        body: { $ref: "#/components/schemas/ReadBody" }
         blocks: { $ref: "#/components/schemas/Blocks" }
         metadata: { $ref: "#/components/schemas/Metadata" }
         attachment: { $ref: "#/components/schemas/Attachment" }
@@ -1320,6 +1322,33 @@ components:
         <<: *message_properties
         mentionees: { type: array, items: { $ref: "#/components/schemas/UserRef" } }
 
+    EventWorkspace:
+      type: object
+      description: "Which workspace the event is from, as GET /me names it."
+      required: [ name, url ]
+      properties:
+        id:
+          type: integer
+          description: >-
+            Under SaaS only: the workspace's number, which outlives a rename and is unique on its host (Slack's team_id).
+            A self-hosted install is one workspace and has none; tell it apart by url.
+        name: { type: string }
+        url: { type: string }
+
+    EventApp:
+      type: object
+      description: "The app the event is for: its own user, as GET /me gives it."
+      required: [ user_id ]
+      properties:
+        user_id: { type: integer }
+
+    EventReason:
+      type: string
+      description: >-
+        Why the app hears the event: a new message names it or an edit adds it (mention), it's in the DM (direct_message)
+        or the thread (thread), everyone was named (everyone), a message quotes one of its own (quote), or it reads the
+        channel (read_messages). New reasons may be added.
+
     EventUser:
       type: object
       required: [ id, name, role, url ]
@@ -1327,6 +1356,7 @@ components:
         id: { type: integer }
         name: { type: string }
         role: { type: string }
+        workspace_owner: { type: boolean, description: "True for a workspace owner, whose role is administrator." }
         url: { type: string }
 
     EventChannel:
@@ -1359,20 +1389,26 @@ components:
 
     MessageEvent:
       type: object
-      required: [ event, id, user, channel, message ]
+      required: [ event, id, workspace, app, reason, user, channel, message ]
       properties:
         event: { enum: [ message_created, message_updated, message_deleted ] }
+        workspace: { $ref: "#/components/schemas/EventWorkspace" }
+        app: { $ref: "#/components/schemas/EventApp" }
+        reason: { $ref: "#/components/schemas/EventReason" }
         id: { type: string, description: "The event's id: the same on the WebSocket, the webhook and every retry. Deduplicate on it." }
         user: { $ref: "#/components/schemas/EventUser" }
         channel: { $ref: "#/components/schemas/EventChannel" }
         message: { $ref: "#/components/schemas/EventMessage" }
-        mentions_app: { type: boolean, description: "On message_created only: whether it names the app itself, not just @everyone." }
+        mentions_app: { type: boolean, description: "On message_created only: whether it names the app itself, not just @everyone. An edit that adds the mention has reason mention." }
 
     ReactionEvent:
       type: object
-      required: [ event, id, user, channel, message, reaction ]
+      required: [ event, id, workspace, app, reason, user, channel, message, reaction ]
       properties:
         event: { enum: [ reaction_created, reaction_deleted ] }
+        workspace: { $ref: "#/components/schemas/EventWorkspace" }
+        app: { $ref: "#/components/schemas/EventApp" }
+        reason: { $ref: "#/components/schemas/EventReason" }
         id: { type: string, description: "The event's id: the same on the WebSocket, the webhook and every retry. Deduplicate on it." }
         user: { $ref: "#/components/schemas/EventUser" }
         channel: { $ref: "#/components/schemas/EventChannel" }
@@ -1386,18 +1422,22 @@ components:
 
     UserEvent:
       type: object
-      required: [ event, id, user ]
+      required: [ event, id, workspace, app, user ]
       properties:
         event: { enum: [ user_created, user_deleted ] }
+        workspace: { $ref: "#/components/schemas/EventWorkspace" }
+        app: { $ref: "#/components/schemas/EventApp" }
         id: { type: string, description: "The event's id: the same on the WebSocket, the webhook and every retry. Deduplicate on it." }
         user: { $ref: "#/components/schemas/EventUser" }
 
     CommandEvent:
       type: object
-      required: [ id, event, command, text, user_id, user_name, channel_id, channel_name, response_url ]
+      required: [ id, event, workspace, app, command, text, user_id, user_name, channel_id, channel_name, response_url ]
       properties:
         id: { type: string }
         event: { const: command }
+        workspace: { $ref: "#/components/schemas/EventWorkspace" }
+        app: { $ref: "#/components/schemas/EventApp" }
         command: { type: string, description: "The command with its slash, such as /deploy." }
         text: { type: string }
         user_id: { type: integer }
@@ -1409,10 +1449,12 @@ components:
 
     BlockActionsEvent:
       type: object
-      required: [ id, event, user, channel, message, actions, response_url ]
+      required: [ id, event, workspace, app, user, channel, message, actions, response_url ]
       properties:
         id: { type: string }
         event: { const: block_actions }
+        workspace: { $ref: "#/components/schemas/EventWorkspace" }
+        app: { $ref: "#/components/schemas/EventApp" }
         user:
           type: object
           required: [ id, name, role ]
@@ -1420,6 +1462,7 @@ components:
             id: { type: integer }
             name: { type: string }
             role: { type: string }
+            workspace_owner: { type: boolean, description: "True for a workspace owner, whose role is administrator." }
         channel:
           type: object
           required: [ id, name ]
@@ -1441,7 +1484,7 @@ components:
               action_id: { type: string }
               block_id: { type: string }
               type: { type: string }
-              value: { type: string, description: "A button's value, or a text field's text as typed." }
+              value: { type: string, description: "A button's or icon button's value, the value of the feedback button pressed, or a text field's text as typed." }
               selected_option: { type: object, description: "A menu's, overflow's or radio buttons' pick, as the card offered it." }
               selected_options: { type: array, items: { type: object }, description: "Every checkbox ticked, or every option a multi-select holds, after the change; empty when none is." }
               selected_date: { type: string, description: "YYYY-MM-DD." }

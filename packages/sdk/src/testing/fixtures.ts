@@ -2,6 +2,9 @@ import type { BlockActionsEvent, CommandEvent, MessageEvent, ReactionEvent, User
 
 const channel = { id: 10, name: "engineering", type: "Open", has_app: true, members: 5, messages_url: "https://sabha.test/api/v1/channels/10/messages" };
 const user = { id: 7, name: "Asha", role: "member", url: "https://sabha.test/users/7" };
+// Every event names the workspace and the app's own user. A self-hosted Sabha sends no workspace id.
+const workspace = { name: "Acme", url: "https://sabha.test/" };
+const app = { user_id: 42 };
 
 export function messageEvent(overrides: Omit<Partial<MessageEvent>, "message"> & { message?: Partial<MessageEvent["message"]> } = {}): MessageEvent {
   const { message, ...rest } = overrides;
@@ -11,6 +14,9 @@ export function messageEvent(overrides: Omit<Partial<MessageEvent>, "message"> &
     event,
     // Sabha's ids are UUIDs; a readable one per message and edit is enough for tests.
     id: `evt-${event}-${messageId}-${message?.updated_at ?? ""}`,
+    workspace,
+    app,
+    reason: "mention",
     mentions_app: true,
     channel,
     user,
@@ -35,13 +41,15 @@ export function reactionEvent(overrides: Partial<ReactionEvent> = {}): ReactionE
   const base = messageEvent();
   const event = overrides.event ?? "reaction_created";
   const reaction = overrides.reaction ?? { id: 77, body: "👍" };
-  return { event, id: `evt-${event}-${reaction.id}`, channel, user, message: base.message, reaction, ...overrides };
+  return { event, id: `evt-${event}-${reaction.id}`, workspace, app, reason: "read_messages", channel, user, message: base.message, reaction, ...overrides };
 }
 
 export function commandEvent(overrides: Partial<CommandEvent> = {}): CommandEvent {
   return {
     event: "command",
     id: "cmd-1",
+    workspace,
+    app,
     command: "/ticket",
     text: "printer is on fire",
     response_url: "https://sabha.test/api/v1/interaction_responses?token=secret-token",
@@ -57,6 +65,8 @@ export function blockActionsEvent(overrides: Partial<BlockActionsEvent> = {}): B
   return {
     event: "block_actions",
     id: "act-1",
+    workspace,
+    app,
     actions: [{ action_id: "approve", block_id: "b1", type: "button", value: "deploy-42" }],
     message: { id: 501, url: "https://sabha.test/channels/10/@501" },
     response_url: "https://sabha.test/api/v1/interaction_responses?token=secret-token",
@@ -68,5 +78,5 @@ export function blockActionsEvent(overrides: Partial<BlockActionsEvent> = {}): B
 
 export function userEvent(overrides: Partial<UserEvent> = {}): UserEvent {
   const event = overrides.event ?? "user_created";
-  return { event, id: `evt-${event}-${(overrides.user ?? user).id}`, user, ...overrides };
+  return { event, id: `evt-${event}-${(overrides.user ?? user).id}`, workspace, app, user, ...overrides };
 }

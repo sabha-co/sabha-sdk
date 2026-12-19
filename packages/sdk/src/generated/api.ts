@@ -697,9 +697,10 @@ export interface components {
                 /** @description Every Sabha user id a multi-select of people holds after the change, in the order picked. */
                 selected_users?: number[];
                 type: string;
-                /** @description A button's value, or a text field's text as typed. */
+                /** @description A button's or icon button's value, the value of the feedback button pressed, or a text field's text as typed. */
                 value?: string;
             }[];
+            app: components["schemas"]["EventApp"];
             channel: {
                 id: number;
                 name: string | null;
@@ -716,7 +717,10 @@ export interface components {
                 id: number;
                 name: string;
                 role: string;
+                /** @description True for a workspace owner, whose role is administrator. */
+                workspace_owner?: boolean;
             };
+            workspace: components["schemas"]["EventWorkspace"];
         };
         /** @description Block Kit blocks, the subset APPS.md §7 lists. The server's own check is the authority. */
         Blocks: Record<string, never>[];
@@ -733,6 +737,7 @@ export interface components {
             type: string;
         };
         CommandEvent: {
+            app: components["schemas"]["EventApp"];
             channel_id: number;
             channel_name: string | null;
             /** @description The command with its slash, such as /deploy. */
@@ -745,6 +750,7 @@ export interface components {
             thread?: components["schemas"]["Thread"];
             user_id: number;
             user_name: string;
+            workspace: components["schemas"]["EventWorkspace"];
         };
         Error: {
             /** @description For a program: unauthorized, forbidden, missing_permission, not_found, validation_failed, rate_limited, workspace_offline, service_unavailable or internal_error. New codes may be added. */
@@ -755,6 +761,10 @@ export interface components {
             needed?: string;
             /** @description With a refused command list, why each entry was refused. */
             refusals?: unknown[];
+        };
+        /** @description The app the event is for: its own user, as GET /me gives it. */
+        EventApp: {
+            user_id: number;
         };
         EventChannel: {
             /** @description Whether the app is a member. */
@@ -779,16 +789,27 @@ export interface components {
             updated_at: string;
             url: string;
         };
+        /** @description Why the app hears the event: a new message names it or an edit adds it (mention), it's in the DM (direct_message) or the thread (thread), everyone was named (everyone), a message quotes one of its own (quote), or it reads the channel (read_messages). New reasons may be added. */
+        EventReason: string;
         EventUser: {
             id: number;
             name: string;
             role: string;
             url: string;
+            /** @description True for a workspace owner, whose role is administrator. */
+            workspace_owner?: boolean;
+        };
+        /** @description Which workspace the event is from, as GET /me names it. */
+        EventWorkspace: {
+            /** @description Under SaaS only: the workspace's number, which outlives a rename and is unique on its host (Slack's team_id). A self-hosted install is one workspace and has none; tell it apart by url. */
+            id?: number;
+            name: string;
+            url: string;
         };
         Message: {
             attachment: components["schemas"]["Attachment"];
             blocks?: components["schemas"]["Blocks"];
-            body: components["schemas"]["Body"];
+            body: components["schemas"]["ReadBody"];
             channel_id: number;
             created_at: string;
             creator: components["schemas"]["UserRef"];
@@ -799,20 +820,23 @@ export interface components {
             url: string;
         };
         MessageEvent: {
+            app: components["schemas"]["EventApp"];
             channel: components["schemas"]["EventChannel"];
             /** @enum {unknown} */
             event: "message_created" | "message_updated" | "message_deleted";
             /** @description The event's id: the same on the WebSocket, the webhook and every retry. Deduplicate on it. */
             id: string;
-            /** @description On message_created only: whether it names the app itself, not just @everyone. */
+            /** @description On message_created only: whether it names the app itself, not just @everyone. An edit that adds the mention has reason mention. */
             mentions_app?: boolean;
             message: components["schemas"]["EventMessage"];
+            reason: components["schemas"]["EventReason"];
             user: components["schemas"]["EventUser"];
+            workspace: components["schemas"]["EventWorkspace"];
         };
         MessageWithMentionees: {
             attachment: components["schemas"]["Attachment"];
             blocks?: components["schemas"]["Blocks"];
-            body: components["schemas"]["Body"];
+            body: components["schemas"]["ReadBody"];
             channel_id: number;
             created_at: string;
             creator: components["schemas"]["UserRef"];
@@ -835,6 +859,7 @@ export interface components {
             id: number;
         };
         ReactionEvent: {
+            app: components["schemas"]["EventApp"];
             channel: components["schemas"]["EventChannel"];
             /** @enum {unknown} */
             event: "reaction_created" | "reaction_deleted";
@@ -845,7 +870,15 @@ export interface components {
                 body: string;
                 id: number;
             };
+            reason: components["schemas"]["EventReason"];
             user: components["schemas"]["EventUser"];
+            workspace: components["schemas"]["EventWorkspace"];
+        };
+        /** @description The bodies body_formats names, or all three. */
+        ReadBody: {
+            html?: string;
+            markdown?: string;
+            plain?: string;
         };
         /** @description The thread under a message, or null when it has none. */
         Replies: {
@@ -860,21 +893,29 @@ export interface components {
         } | null;
         User: {
             bot: boolean;
+            /** @description Only with the read_emails permission. Null for apps. */
+            email?: string | null;
             id: number;
             name: string;
             role: string;
             url: string;
+            /** @description True for a workspace owner, whose role is administrator. */
+            workspace_owner: boolean;
         };
         UserEvent: {
+            app: components["schemas"]["EventApp"];
             /** @enum {unknown} */
             event: "user_created" | "user_deleted";
             /** @description The event's id: the same on the WebSocket, the webhook and every retry. Deduplicate on it. */
             id: string;
             user: components["schemas"]["EventUser"];
+            workspace: components["schemas"]["EventWorkspace"];
         };
         UserProfile: {
             bio?: string | null;
             bot: boolean;
+            /** @description Only with the read_emails permission. Null for apps. */
+            email?: string | null;
             id: number;
             linkedin_url?: string | null;
             name: string;
@@ -882,12 +923,16 @@ export interface components {
             role: string;
             twitter_url?: string | null;
             url: string;
+            /** @description True for a workspace owner, whose role is administrator. */
+            workspace_owner: boolean;
         };
         UserRef: {
             id: number;
             name: string;
             /** @description member, moderator, administrator or bot. Branch on it to tell people from apps. */
             role: string;
+            /** @description True for a workspace owner, whose role is administrator. */
+            workspace_owner?: boolean;
         };
     };
     responses: {
@@ -1031,6 +1076,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description The bodies to send, of html, plain and markdown, comma-separated; all three by default. */
+        BodyFormats: string;
         ChannelId: number;
         Id: number;
         MessageId: number;
@@ -1459,11 +1506,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        id: number;
-                        name: string;
-                        role: string;
-                    }[];
+                    "application/json": components["schemas"]["User"][];
                 };
             };
             301: components["responses"]["Moved"];
@@ -1497,7 +1540,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserRef"];
+                    "application/json": components["schemas"]["User"];
                 };
             };
             301: components["responses"]["Moved"];
@@ -1592,6 +1635,8 @@ export interface operations {
                 after?: string;
                 /** @description An ISO8601 time, or the next_cursor of the page before. */
                 before?: string;
+                /** @description The bodies to send, of html, plain and markdown, comma-separated; all three by default. */
+                body_formats?: components["parameters"]["BodyFormats"];
                 limit?: number;
                 /** @description Only messages whose metadata has this event_type. */
                 metadata_type?: string;
@@ -2126,12 +2171,9 @@ export interface operations {
                         direct_messages: boolean;
                         id: number;
                         name: string;
-                        /** @description What an admin allows the key, in the order Settings shows them, from post, read_messages, read_directory, dm and manage_channels. New permissions may be added. */
+                        /** @description What an admin allows the key, in the order Settings shows them, from post, read_messages, read_directory, read_emails, dm and manage_channels. New permissions may be added. */
                         permissions: string[];
-                        workspace: {
-                            name: string;
-                            url: string;
-                        };
+                        workspace: components["schemas"]["EventWorkspace"];
                     };
                 };
             };
@@ -2144,7 +2186,10 @@ export interface operations {
     };
     messages_show: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The bodies to send, of html, plain and markdown, comma-separated; all three by default. */
+                body_formats?: components["parameters"]["BodyFormats"];
+            };
             header?: never;
             path: {
                 id: components["parameters"]["Id"];
@@ -2762,6 +2807,8 @@ export interface operations {
                 /** @description Only these authors. */
                 "author_ids[]"?: number[];
                 before?: string;
+                /** @description The bodies to send, of html, plain and markdown, comma-separated; all three by default. */
+                body_formats?: components["parameters"]["BodyFormats"];
                 /** @description Only these channels. */
                 "channel_ids[]"?: number[];
                 limit?: number;
@@ -2783,7 +2830,7 @@ export interface operations {
                         has_more: boolean;
                         next_cursor: string | null;
                         results: {
-                            body: components["schemas"]["Body"];
+                            body: components["schemas"]["ReadBody"];
                             channel: {
                                 id: number;
                                 name: string | null;
